@@ -78,7 +78,7 @@
     } catch (e) {
       result = { ok: false, error: String(e) };
     }
-    chrome.storage.local.set({ [key]: result });
+    storageSet({ [key]: result });
   }
 
   // ---------- 与页面脚本通信 ----------
@@ -104,20 +104,54 @@
 
   // ---------- 存储 ----------
   let viewerId = null;
+  let extDead = false;
   const skey = () => 'xmf_' + viewerId;
+  // 在 chrome://extensions 重新加载插件后，旧页面里的脚本还在，但 chrome.* 已失效。
+  function extAlive() {
+    if (extDead) return false;
+    try {
+      return !!(chrome.runtime && chrome.runtime.id);
+    } catch {
+      extDead = true;
+      return false;
+    }
+  }
+  function storageSet(obj) {
+    if (!extAlive()) return;
+    try {
+      const p = chrome.storage.local.set(obj);
+      if (p && typeof p.catch === 'function') p.catch(() => {
+        extDead = true;
+      });
+    } catch {
+      extDead = true;
+    }
+  }
+  async function storageGet(keys) {
+    if (!extAlive()) return null;
+    try {
+      return await chrome.storage.local.get(keys);
+    } catch {
+      extDead = true;
+      return null;
+    }
+  }
   async function load() {
-    const r = await chrome.storage.local.get(skey());
+    const r = await storageGet(skey());
+    if (!r) return null;
     return Object.assign(
-      { mutual: {}, unfollowers: {}, ignored: {}, counts: {}, nonFollowback: [], lastScanAt: 0, lastCount: 0, unknown: 0 },
+      { mutual: {}, unfollowers: {}, ignored: {}, counts: {}, nonFollowback: [], followedBack: [], lastScanAt: 0, lastCount: 0, unknown: 0 },
       r[skey()] || {}
     );
   }
   function fixZeroCounts(st) {
-    for (const list of [st.nonFollowback, Object.values(st.unfollowers)])
-      if (list.length >= 5 && list.every((u) => !u.followers)) list.forEach((u) => (u.followers = null));
+    for (const list of [st.nonFollowback, st.followedBack, Object.values(st.unfollowers)])
+      if (list && list.length >= 5 && list.every((u) => !u.followers)) list.forEach((u) => (u.followers = null));
     return st;
   }
-  const save = () => chrome.storage.local.set({ [skey()]: S.st });
+  const save = () => {
+    if (S.st) storageSet({ [skey()]: S.st });
+  };
 
   // ---------- 状态 ----------
   const S = {
@@ -171,7 +205,8 @@
           'div',
           { class: 'xmf-tabs' },
           ref('tabUnf', h('button', { class: 'on', onclick: () => setTab('unf') }, '取关了我 ', ref('cUnf', h('b', null, '0')))),
-          ref('tabNfb', h('button', { onclick: () => setTab('nfb') }, '未回关 ', ref('cNfb', h('b', null, '0'))))
+          ref('tabNfb', h('button', { onclick: () => setTab('nfb') }, '未回关 ', ref('cNfb', h('b', null, '0')))),
+          ref('tabBack', h('button', { onclick: () => setTab('back') }, '已回关 ', ref('cBack', h('b', null, '0'))))
         ),
         ref(
           'kinds',
@@ -311,9 +346,7 @@
       start = null;
       R.dock.classList.remove('dragging');
       if (moved) {
-        try {
-          chrome.storage.local.set({ xmf_dock_y: DOCK.y / window.innerHeight });
-        } catch {}
+        storageSet({ xmf_dock_y: DOCK.y / window.innerHeight });
       } else togglePanel();
     });
     R.fab.addEventListener('pointercancel', () => {
@@ -403,6 +436,7 @@
     S.sel.clear();
     R.tabUnf.classList.toggle('on', t === 'unf');
     R.tabNfb.classList.toggle('on', t === 'nfb');
+    R.tabBack.classList.toggle('on', t === 'back');
     resetPaging();
     render();
   }
@@ -425,10 +459,16 @@
     render();
   }
 
+  function sourceList(tab) {
+    const st = S.st;
+    if (tab === 'unf') return Object.values(st.unfollowers);
+    if (tab === 'back') return st.followedBack || [];
+    return st.nonFollowback || [];
+  }
+
   function baseList(tab) {
     const st = S.st;
-    const src = tab === 'unf' ? Object.values(st.unfollowers) : st.nonFollowback;
-    return src.filter((u) => !st.ignored[u.id] && (!S.onlyBlue || u.blue));
+    return sourceList(tab).filter((u) => u && !st.ignored[u.id] && (!S.onlyBlue || u.blue));
   }
 
   function currentList() {
@@ -438,9 +478,9 @@
       list = list.filter(
         (u) => (u.name || '').toLowerCase().includes(S.q) || (u.screen_name || '').toLowerCase().includes(S.q)
       );
-    return S.tab === 'unf'
-      ? list.sort((a, b) => (b.detectedAt || 0) - (a.detectedAt || 0))
-      : list.sort((a, b) => (b.followers || 0) - (a.followers || 0));
+    if (S.tab === 'unf') return list.sort((a, b) => (b.detectedAt || 0) - (a.detectedAt || 0));
+    if (S.tab === 'back') return list.sort((a, b) => (b.followedBackAt || 0) - (a.followedBackAt || 0));
+    return list.sort((a, b) => (b.followers || 0) - (a.followers || 0));
   }
 
   // 列表只渲染前 PAGE 行，点“显示更多”再加，避免几千行一起渲染吃内存
@@ -457,9 +497,10 @@
     if (!S.st || R.panel.hidden) return;
     const st = S.st;
     const handle = getMyHandle();
+    const mutualNow = Math.max(0, (st.lastCount || 0) - (st.nonFollowback || []).length - (st.unknown || 0));
     R.sub.textContent =
       (handle ? '@' + handle + ' · ' : '') +
-      (st.lastScanAt ? `上次扫描 ${fmtDate(st.lastScanAt)} · 关注 ${st.lastCount}` : '还没扫描过');
+      (st.lastScanAt ? `上次扫描 ${fmtDate(st.lastScanAt)} · 关注 ${st.lastCount} · 回关 ${mutualNow}` : '还没扫描过');
     const unfAll = baseList('unf');
     const realN = unfAll.filter(isReal).length;
     R.cUnf.textContent = realN;
@@ -467,18 +508,24 @@
     R.cOdd.textContent = unfAll.length - realN;
     R.kinds.hidden = S.tab !== 'unf';
     R.cNfb.textContent = baseList('nfb').length;
+    R.cBack.textContent = baseList('back').length;
 
     let hint = '';
     if (S.tab === 'unf') {
       if (!st.lastScanAt) hint = '首次使用：先扫描一次，记录下当前和你互关的人。以后再扫描，就会列出“曾经互关、后来取关了你”的账号。';
       else if (!Object.keys(st.unfollowers).length)
-        hint = `已记录 ${Object.keys(st.mutual).length} 个互关账号作为基线。目前没发现取关你的人，隔几天再扫一次。想马上清理可以看“未回关”。`;
+        hint = `你关注的 ${st.lastCount} 人里，有 ${mutualNow} 人当时也关注你。这是用来发现以后谁取关你的基线，不是粉丝总数。只关注你、你没关注的人，这次扫描不会读。`;
       else if (S.kind === 'odd')
         hint =
           '这些账号曾经和你互关，现在不再关注你，但不是主动取关：「账号受限」是被 X 限制了（主页显示「此账号暂时受限」），「关注数为 0」是对方清空了全部关注，通常也是账号出了问题。账号恢复后可能会重新关注你，一般不用急着取关。';
+    } else if (S.tab === 'back') {
+      const all = (st.followedBack || []).filter((u) => !st.ignored[u.id]);
+      hint = all.length
+        ? `之前在「未回关」里、现在已经关注你的账号：共 ${all.length} 个，其中蓝V ${all.filter((u) => u.blue).length} 个。如果对方之后取消回关，会出现在「取关了我」。`
+        : '这里显示之前在「未回关」里、后来关注了你的账号。下次扫描才会开始记，这次扫描之前已经回关的人补不进来。';
     } else {
       const all = st.nonFollowback.filter((u) => !st.ignored[u.id]);
-      hint = `你关注了、但目前没有关注你的账号（包括从来没回关的）：共 ${all.length} 个，其中蓝V ${all.filter((u) => u.blue).length} 个。${S.onlyBlue ? '当前只显示蓝V，取消勾选“仅蓝V”可看全部。' : ''}`;
+      hint = `你关注了、但目前没有关注你的账号（包括从来没回关的）：共 ${all.length} 个，其中蓝V ${all.filter((u) => u.blue).length} 个。天数从该账号第一次出现在这份名单算起，之后扫描不改这个起点。${S.onlyBlue ? '当前只显示蓝V，取消勾选“仅蓝V”可看全部。' : ''}`;
     }
     if (st.lastScanAt) hint += ' 结果已保存，打开面板就能看，不用每次都重新扫描。';
     if (st.lastCount && st.unknown > st.lastCount * 0.5)
@@ -527,6 +574,11 @@
     const parts = [
       u.followers != null ? fmtNum(u.followers) + ' 粉丝' : '粉丝数未知',
     ];
+    if (S.tab === 'nfb' && u.firstSeenAt) {
+      parts.push('记录于 ' + fmtDate(u.firstSeenAt));
+      parts.push(XmfAge.observeLabel(u.firstSeenAt, Date.now()));
+    }
+    if (S.tab === 'back' && u.followedBackAt) parts.push('回关于 ' + fmtDate(u.followedBackAt));
     if (u.detectedAt) parts.push('发现于 ' + fmtDate(u.detectedAt));
     return parts.join(' · ');
   }
@@ -538,6 +590,26 @@
       return h('span', { class: 'xmf-tag warn', title: 'X 已限制该账号，主页会显示「此账号暂时受限」' }, '账号受限');
     if (st === 'cleared') return h('span', { class: 'xmf-tag', title: '对方现在不关注任何人，可能是账号被处理或清空了关注' }, '关注数为 0');
     return null;
+  }
+
+  function ageTag(u) {
+    if (S.tab !== 'nfb' || !u.firstSeenAt) return null;
+    const text = XmfAge.observeLabel(u.firstSeenAt, Date.now());
+    if (!text) return null;
+    return h(
+      'span',
+      { class: 'xmf-tag', title: '第一次扫到是 ' + fmtDate(u.firstSeenAt) + '。还在未回关里就按这个时间算。' },
+      text
+    );
+  }
+
+  function backTag(u) {
+    if (S.tab !== 'back') return null;
+    return h(
+      'span',
+      { class: 'xmf-tag', title: u.followedBackAt ? '发现回关的扫描时间：' + fmtDate(u.followedBackAt) : '已回关' },
+      '已回关'
+    );
   }
 
   function row(u) {
@@ -564,7 +636,9 @@
           { class: 'xmf-name' },
           h('span', { class: 'xmf-nm', 'data-uid': u.id }, u.name || u.screen_name),
           u.blue ? h('span', { class: 'xmf-badge' + (u.verifiedType === 'Business' ? ' gold' : ''), title: '已认证' }, '✓') : null,
-          stateTag(u)
+          stateTag(u),
+          ageTag(u),
+          backTag(u)
         ),
         h('a', { class: 'xmf-handle', 'data-uid': u.id, href: '/' + u.screen_name, target: '_blank', rel: 'noopener' }, '@' + u.screen_name),
         h(
@@ -629,7 +703,7 @@
     p.then((r) => {
       if (!r.ok) return;
       const f = r.user;
-      for (const x of [S.st.unfollowers[u.id], ...S.st.nonFollowback.filter((y) => y.id === u.id), u])
+      for (const x of [S.st.unfollowers[u.id], ...S.st.nonFollowback.filter((y) => y.id === u.id), ...(S.st.followedBack || []).filter((y) => y.id === u.id), u])
         if (x) {
           x.bio = f.bio || '';
           if (f.followers != null) x.followers = f.followers;
@@ -851,16 +925,17 @@
     if (users.length >= 20 && mutualN === 0)
       return setProg('读取到的数据里看不出谁关注了你，X 可能改了接口，本次结果未保存，请把这个提示告诉开发者');
     const partial = !!r.aborted;
-    const added = await applyScan(users, r.endReached && !partial, partial);
+    const { added, backAdded } = await applyScan(users, r.endReached && !partial, partial);
     const nfbN = users.filter((u) => u.followedBy === false).length;
     const modeTxt = r.mode === 'fast' ? '快速模式' : '滚动模式' + (r.fastErr ? '，快速模式不可用：' + r.fastErr : '');
     setProg(
       (partial ? `已停止，已保存读取到的 ${users.length} 个关注` : `扫描完成：关注 ${users.length}`) +
-        `（互关 ${mutualN}，未回关 ${nfbN}），新发现 ${added} 个取关你的账号。用时 ${fmtDur(elapsed)}（${modeTxt}）` +
+        `（互关 ${mutualN}，未回关 ${nfbN}），新发现 ${added} 个取关你的账号，新回关 ${backAdded} 个。用时 ${fmtDur(elapsed)}（${modeTxt}）` +
         (!partial && !r.endReached ? '。⚠ 可能没读到底，如果关注数和主页上差很多，请再扫一次' : '')
     );
     window.scrollTo(0, 0);
     if (added) setTab('unf');
+    else if (backAdded) setTab('back');
     else render();
   }
 
@@ -883,7 +958,9 @@
   }
 
   async function applyScan(users, endReached, partial) {
-    const st = (S.st = await load());
+    const st = await load();
+    if (!st) return { added: 0, backAdded: 0 };
+    S.st = st;
     const now = Date.now();
     applyCountCache(st, users);
     const cur = new Map(users.map((u) => [u.id, u]));
@@ -906,18 +983,33 @@
     }
     for (const u of users) if (u.followedBy) st.mutual[u.id] = 1;
 
-    const fresh = users.filter((u) => u.followedBy === false);
-    if (partial) {
-      // 只读了一部分：读到的人用新结果，没读到的保留上次的结果
-      st.nonFollowback = st.nonFollowback.filter((u) => !cur.has(u.id)).concat(fresh);
-    } else {
-      st.nonFollowback = fresh;
+    // 先从上一份未回关名单里找出这次已经回关的人，再改未回关名单。
+    const prevBack = st.followedBack || [];
+    const prevBackIds = new Set(prevBack.map((u) => String(u.id)));
+    for (const old of prevBack) {
+      const u = cur.get(old.id);
+      if (u && u.followedBy === false && !st.unfollowers[u.id]) {
+        st.unfollowers[u.id] = { ...u, detectedAt: now };
+        added++;
+      }
+    }
+    st.followedBack = XmfAge.mergeFollowedBack(st.nonFollowback, prevBack, users, now, partial);
+    const backAdded = st.followedBack.filter((u) => !prevBackIds.has(String(u.id))).length;
+    st.nonFollowback = XmfAge.mergeNonFollowback(
+      st.nonFollowback,
+      users,
+      now,
+      partial,
+      st.lastScanAt,
+      Object.keys(st.unfollowers)
+    );
+    if (!partial) {
       st.unknown = users.filter((u) => u.followedBy == null).length;
       st.lastScanAt = now;
       st.lastCount = users.length;
     }
     await save();
-    return added;
+    return { added, backAdded };
   }
 
   // ---------- 取关 ----------
@@ -937,6 +1029,7 @@
       delete st.unfollowers[u.id];
       delete st.mutual[u.id];
       st.nonFollowback = st.nonFollowback.filter((x) => x.id !== u.id);
+      st.followedBack = (st.followedBack || []).filter((x) => x.id !== u.id);
       st.lastCount = Math.max(0, st.lastCount - 1);
       S.sel.delete(u.id);
       delete S.rowStatus[u.id];
@@ -988,21 +1081,29 @@
     const list = currentList();
     if (!list.length) return setProg('当前列表为空');
     const STATE_TEXT = { real: '真的取关', restricted: '账号受限', cleared: '关注数为0' };
-    const rows = [['名称', '用户名', '主页', '粉丝数', '蓝V', '状态', '发现时间']].concat(
-      list.map((u) => [
-        u.name,
-        '@' + u.screen_name,
-        location.origin + '/' + u.screen_name,
-        u.followers,
-        u.blue ? '是' : '否',
-        S.tab === 'unf' ? STATE_TEXT[accountState(u)] : '未回关',
-        u.detectedAt ? fmtDate(u.detectedAt) : '',
-      ])
+    const TAB_NAME = { unf: '取关了我', back: '已回关' };
+    const rows = [['名称', '用户名', '主页', '粉丝数', '蓝V', '状态', '发现时间', '首次记录时间', '回关时间', '未回关第几天']].concat(
+      list.map((u) => {
+        const dayEnd = u.followedBackAt || Date.now();
+        const days = u.firstSeenAt ? XmfAge.observeDays(u.firstSeenAt, dayEnd) : null;
+        return [
+          u.name,
+          '@' + u.screen_name,
+          location.origin + '/' + u.screen_name,
+          u.followers,
+          u.blue ? '是' : '否',
+          S.tab === 'unf' ? STATE_TEXT[accountState(u)] : S.tab === 'back' ? '已回关' : '未回关',
+          u.detectedAt ? fmtDate(u.detectedAt) : '',
+          u.firstSeenAt ? fmtDate(u.firstSeenAt) : '',
+          u.followedBackAt ? fmtDate(u.followedBackAt) : '',
+          days == null ? '' : days + 1,
+        ];
+      })
     );
     const csv = '﻿' + rows.map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const a = h('a', {
       href: URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })),
-      download: `x-${S.tab === 'unf' ? '取关了我' : '未回关'}-${fmtDate(Date.now()).slice(0, 10)}.csv`,
+      download: `x-${TAB_NAME[S.tab] || '未回关'}-${fmtDate(Date.now()).slice(0, 10)}.csv`,
     });
     document.body.append(a);
     a.click();
@@ -1013,7 +1114,10 @@
   async function init() {
     for (let i = 0; i < 40 && !(viewerId = getViewerId()); i++) await sleep(500);
     if (!viewerId) return; // 未登录
-    S.st = fixZeroCounts(await load());
+    const loaded = await load();
+    if (!loaded) return;
+    S.st = fixZeroCounts(loaded);
+    if (XmfAge.backfillFirstSeen(S.st.nonFollowback, S.st.lastScanAt)) save();
 
     // 开关：点浏览器工具栏上的插件图标切换，关闭时页面上不显示任何东西
     const setEnabled = (on, openPanel) => {
@@ -1021,9 +1125,10 @@
         if (!root.isConnected) {
           document.body.append(root);
           applyTheme();
-          chrome.storage.local.get('xmf_dock_y').then(({ xmf_dock_y }) =>
-            placeDock(typeof xmf_dock_y === 'number' ? xmf_dock_y * window.innerHeight : null)
-          );
+          storageGet('xmf_dock_y').then((saved) => {
+            const y = saved && saved.xmf_dock_y;
+            placeDock(typeof y === 'number' ? y * window.innerHeight : null);
+          });
           updateBadge();
         }
         if (openPanel) togglePanel(true);
@@ -1034,10 +1139,19 @@
         root.remove();
       }
     };
-    chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local' && changes.xmf_enabled) setEnabled(!!changes.xmf_enabled.newValue, true);
-    });
-    const { xmf_enabled } = await chrome.storage.local.get('xmf_enabled');
+    if (extAlive()) {
+      try {
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if (area === 'local' && changes.xmf_enabled) setEnabled(!!changes.xmf_enabled.newValue, true);
+        });
+      } catch {
+        extDead = true;
+        return;
+      }
+    }
+    const enabledSaved = await storageGet('xmf_enabled');
+    if (!enabledSaved) return;
+    const xmf_enabled = enabledSaved.xmf_enabled;
     setEnabled(!!xmf_enabled, false);
     if (!xmf_enabled) return;
 
@@ -1050,5 +1164,7 @@
       startScan();
     }
   }
-  init();
+  init().catch(() => {
+    extDead = true;
+  });
 })();
