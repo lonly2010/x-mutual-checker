@@ -6,8 +6,15 @@
 
 
 
-【安装】推荐直接从 Chrome 应用商店安装（会自动更新）：
+【安装】先从 Chrome 应用商店安装原版：
   https://chromewebstore.google.com/detail/daijmhpcfmlgjmohmdjacdbcdedacmfo
+
+  然后下载本仓库代码，用同名文件替换商店版里的对应文件：
+  https://github.com/AvaterXXX/x-mutual-checker
+  要替换的文件在解压后的 x-mutual-checker 文件夹：
+  manifest.json、content.js、content.css、follow-age.js、inject.js、background.js
+  替换后到 chrome://extensions 点刷新，再刷新 x.com。
+  如果提示扩展程序已损坏，关掉商店版，用「加载已解压的扩展程序」加载这个文件夹。
 
   也可以从源码安装：按你的电脑选一个双击运行，然后跟着窗口里的提示做：
   Windows：安装-Windows.bat
