@@ -1,6 +1,11 @@
 互关检测助手 for X  v1.9.5
 ================================
 
+这份代码在原仓库基础上修改，不是原作者发布的版本。
+原仓库：https://github.com/lonly2010/x-mutual-checker
+
+
+
 【安装】推荐直接从 Chrome 应用商店安装（会自动更新）：
   https://chromewebstore.google.com/detail/daijmhpcfmlgjmohmdjacdbcdedacmfo
 

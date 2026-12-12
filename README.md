@@ -1,5 +1,9 @@
 # 互关检测助手 for X
 
+这份代码在原仓库基础上修改，不是原作者发布的版本。
+
+原仓库：https://github.com/lonly2010/x-mutual-checker
+
 [![Chrome 应用商店](https://img.shields.io/chrome-web-store/v/daijmhpcfmlgjmohmdjacdbcdedacmfo?label=Chrome%20%E5%BA%94%E7%94%A8%E5%95%86%E5%BA%97&logo=googlechrome&logoColor=white&color=1d9bf0)](https://chromewebstore.google.com/detail/daijmhpcfmlgjmohmdjacdbcdedacmfo)
 
 **👉 [从 Chrome 应用商店安装](https://chromewebstore.google.com/detail/daijmhpcfmlgjmohmdjacdbcdedacmfo)**
