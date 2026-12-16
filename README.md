@@ -1,8 +1,22 @@
 # 互关检测助手 for X
 
+这份代码在原仓库基础上修改，不是原作者发布的版本。
+
+原仓库：https://github.com/lonly2010/x-mutual-checker
+
 [![Chrome 应用商店](https://img.shields.io/chrome-web-store/v/daijmhpcfmlgjmohmdjacdbcdedacmfo?label=Chrome%20%E5%BA%94%E7%94%A8%E5%95%86%E5%BA%97&logo=googlechrome&logoColor=white&color=1d9bf0)](https://chromewebstore.google.com/detail/daijmhpcfmlgjmohmdjacdbcdedacmfo)
 
 **👉 [从 Chrome 应用商店安装](https://chromewebstore.google.com/detail/daijmhpcfmlgjmohmdjacdbcdedacmfo)**
+
+商店里是原版。要用这份修改过的代码：
+
+1. 先从上面的链接安装原版。
+2. 下载本仓库代码：https://github.com/AvaterXXX/x-mutual-checker （Code → Download ZIP，解压）。
+3. 打开 `chrome://extensions`，找到「互关检测助手 for X」。
+4. 用本仓库解压后的 `x-mutual-checker` 文件夹里的同名文件，替换扩展目录里的对应文件：`manifest.json`、`content.js`、`content.css`、`follow-age.js`、`inject.js`、`background.js`。
+5. 在扩展卡片上点刷新，再刷新 x.com。
+
+Chrome 会校验商店安装包。如果替换后提示扩展程序已损坏，先关掉商店版，打开「开发者模式」，选「加载已解压的扩展程序」，选中刚解压的 `x-mutual-checker` 文件夹。
 
 > 非 X（Twitter）官方产品，与 X Corp. 无关。
 
@@ -39,7 +53,7 @@ X 的规则禁止短时间内大量、机械地关注或取关（官方叫 *aggr
 ## 功能
 
 - **取关了我**：曾经互关、后来取关了你的账号，附带发现时间
-- **未回关**：你关注了、但目前没有关注你的所有账号（包括从来没回关的）
+- **未回关**：你关注了、但目前没有关注你的账号（包括从来没回关的）。每个人记下第一次扫到的时间，之后显示「未回关第N天」。回关后再取消的人改记在「取关了我」
 - 默认只显示蓝V，可切换查看全部；支持搜索、按粉丝数排序
 - 单个取关 / 勾选后批量取关，随时可以停止
 - 「忽略」：不想取关的账号可以隐藏，以后不再显示
@@ -52,13 +66,15 @@ X 的规则禁止短时间内大量、机械地关注或取关（官方叫 *aggr
 
 支持 Chrome、Edge、Brave 等 Chromium 内核浏览器。
 
-### 方式一：从 Chrome 应用商店安装（推荐）
+### 方式一：先装商店原版，再用本仓库文件替换
 
-1. 打开 **[互关检测助手 for X · Chrome 应用商店](https://chromewebstore.google.com/detail/daijmhpcfmlgjmohmdjacdbcdedacmfo)**
-2. 点「**添加至 Chrome**」→「添加扩展程序」
-3. 点浏览器右上角的拼图图标，把「互关检测助手 for X」固定到工具栏
+1. 打开 **[互关检测助手 for X · Chrome 应用商店](https://chromewebstore.google.com/detail/daijmhpcfmlgjmohmdjacdbcdedacmfo)**，点「添加至 Chrome」。
+2. 下载本仓库：https://github.com/AvaterXXX/x-mutual-checker ，解压。
+3. 打开 `chrome://extensions`，找到刚装上的「互关检测助手 for X」。
+4. 用解压出来的 `x-mutual-checker` 文件夹里的同名文件替换扩展目录中的对应文件。
+5. 点扩展卡片上的刷新，再刷新 x.com。
 
-从商店安装的版本会**自动更新**，不需要开发者模式。Edge 用户也可以直接从 Chrome 应用商店安装：第一次打开商店页面时，Edge 会提示「允许来自其他应用商店的扩展」，点允许即可。
+商店原版会自动更新，更新后会盖掉替换过的文件，需要再替换一次。若提示扩展程序已损坏，关掉商店版，用「加载已解压的扩展程序」直接加载解压后的 `x-mutual-checker` 文件夹。
 
 ### 方式二：从源码安装（开发者模式）
 
@@ -82,7 +98,7 @@ X 的规则禁止短时间内大量、机械地关注或取关（官方叫 *aggr
 
 1. 打开 x.com 并登录，点工具栏上的插件图标开启（图标显示「开」）
 2. 点右下角的浮窗按钮打开面板 →「开始扫描」
-3. **第一次扫描**会记下当前和你互关的人作为基线，以后再扫描，才会在「取关了我」里列出新取关你的人。「未回关」第一次扫描后就能看
+3. **第一次扫描**会记下当前和你互关的人作为基线，以后再扫描，才会在「取关了我」里列出新取关你的人。「未回关」第一次扫描后就能看，并记下每个人第一次出现的时间；之后仍用这个时间显示「未回关第N天」
 4. 勾选要取关的账号 →「取关选中」，或在单个账号上点「取关」
 
 **浮窗按钮：**
@@ -106,9 +122,9 @@ const DELAY_MAX = 7000;
 
 ## 更新
 
-从应用商店安装的会自动更新，不用管。
+商店原版会自动更新，更新后要重新用本仓库的同名文件替换一次。
 
-从源码安装的：用新文件覆盖原来的 `x-mutual-checker` 文件夹，然后在 `chrome://extensions` 点插件卡片上的刷新 ↻，再刷新 x.com。
+已经加载本仓库文件夹的：用新文件覆盖原来的 `x-mutual-checker` 文件夹，然后在 `chrome://extensions` 点插件卡片上的刷新 ↻，再刷新 x.com。
 
 ## 隐私
 

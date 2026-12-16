@@ -101,7 +101,7 @@
 #xmf-root .xmf-tabs { display: flex; border-bottom: 1px solid var(--line); }
 #xmf-root .xmf-tabs button {
   flex: 1; border: 0; background: none; color: var(--muted); padding: 10px 0; cursor: pointer;
-  font-weight: 600; font-size: 14px; border-bottom: 3px solid transparent;
+  font-weight: 600; font-size: 13px; border-bottom: 3px solid transparent; white-space: nowrap;
 }
 #xmf-root .xmf-tabs button.on { color: var(--fg); border-bottom-color: var(--accent); }
 
@@ -129,7 +129,7 @@
 #xmf-root .xmf-badge.gold { background: #e2b719; }
 #xmf-root .xmf-handle { color: var(--muted); text-decoration: none; font-size: 13px; }
 #xmf-root .xmf-handle:hover { text-decoration: underline; }
-#xmf-root .xmf-meta { color: var(--muted); font-size: 12px; }
+#xmf-root .xmf-meta { color: var(--muted); font-size: 12px; line-height: 1.45; }
 #xmf-root .xmf-rs { color: var(--accent); }
 #xmf-root .xmf-rs.err { color: var(--danger); }
 #xmf-root .xmf-acts { display: flex; flex-direction: column; gap: 4px; flex: none; }
